@@ -26,6 +26,8 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
+    outputs:
+      translate: ${{ steps.translate.outcome }}
     steps:
       - uses: actions/checkout@v7
 
@@ -48,7 +50,13 @@ jobs:
         working-directory: pipeline-repo
         run: python -m pipeline.backfill
 
+      # A translation failure (e.g. a revoked key -> 403) must not stop the
+      # fetched transcripts from being committed or the site from rebuilding:
+      # untranslated events fall back to glossary English. The run is still
+      # marked failed by the translation-status job below.
       - name: Translate (skipped when no API key secret is set)
+        id: translate
+        continue-on-error: true
         working-directory: pipeline-repo
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -101,3 +109,14 @@ jobs:
       contents: read
       pages: write
       id-token: write
+
+  # Surface a translation failure as a red run (and the failure email)
+  # only after data has been committed and the site deployed.
+  translation-status:
+    needs: [update, deploy]
+    if: ${{ always() && needs.update.outputs.translate == 'failure' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::Translation step failed; data and site were still published. See the update job's Translate step log."
+          exit 1

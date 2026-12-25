@@ -138,3 +138,9 @@ Key frontend facts (state as of 2026-07-08):
     (uncompressed) zip entries + a CRC32 table + inline-string sheet XML is
     ~130 lines and opens fine in Excel with CJK intact. Validate with
     Python zipfile + ElementTree, not by eyeballing.
+13. **A translation failure must never block publishing.** update.yml's
+    Translate step is `continue-on-error`; its outcome is exported as a job
+    output, and the `translation-status` job (after `deploy`) fails the run
+    so the owner still gets the red-run email. A red run whose update and
+    deploy jobs are green means: data published, translation broken — check
+    the API key (2026-12-25: Gemini 403 PERMISSION_DENIED).
