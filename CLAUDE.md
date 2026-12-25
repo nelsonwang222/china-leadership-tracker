@@ -28,8 +28,16 @@ live in THIS repo's settings. Data commits go back to the pipeline repo;
 `docs/data/*.json` commits land here. Because the workflow is public, so are
 its run logs (event titles, counts, cadence) — keep pipeline stdout modest.
 
-The 2016–present archive is fully translated as of 2026-07-05 (19,760/19,760);
-routine runs only fetch/translate new broadcasts and take minutes, not hours.
+The 2016–present archive is fully translated (20,565/20,565 as of
+2026-12-25); routine runs only fetch/translate new broadcasts and take a
+minute or two.
+
+**Reading a Daily update run** (since 2026-12-25): jobs are `update` →
+`deploy` → `translation-status`. All green = normal. Red run with green
+`update` + `deploy` and a red `translation-status` = data and site published,
+translation failed (bad/empty/rejected key) — events published meanwhile show
+fallback English and get translated by the first run after the key is fixed.
+Red `update` = a real pipeline failure; nothing was published.
 
 Local dev: `python -m http.server -d docs`. Frontend data contract:
 `index.json` holds compact array-of-arrays rows (see its `columns` field);
@@ -138,15 +146,57 @@ Key frontend facts (state as of 2026-07-08):
     (uncompressed) zip entries + a CRC32 table + inline-string sheet XML is
     ~130 lines and opens fine in Excel with CJK intact. Validate with
     Python zipfile + ElementTree, not by eyeballing.
-13. **A translation failure must never block publishing.** update.yml's
-    Translate step is `continue-on-error`; its outcome is exported as a job
-    output, and the `translation-status` job (after `deploy`) fails the run
-    so the owner still gets the red-run email. A red run whose update and
-    deploy jobs are green means: data published, translation broken — check
-    the API key. A missing/empty key fails it too (except translate_limit=0).
-    2026-12-25 cause: the key's Google Cloud project was suspended (403
-    CONSUMER_SUSPENDED; new keys in that project fail too — the fix was a
-    key in a new project). Set the secret with
-    `pbpaste | tr -d '[:space:]' | gh secret set GEMINI_API_KEY` — a bare
-    `gh secret set` run via Claude Code's `!` gets no stdin and stores an
-    EMPTY secret.
+13. **A translation failure must never block publishing.** Until
+    2026-12-25 any non-retryable API error crashed translate.py and the whole
+    job died before its commit steps — that run's fetched transcripts and the
+    site rebuild were lost, despite docs claiming graceful fallback. Now
+    update.yml's Translate step is `continue-on-error`, its outcome is a job
+    output, and `translation-status` (after `deploy`) fails the run so the
+    owner still gets the red-run email. A missing/empty key fails the step
+    too — Actions can't distinguish an unset secret from an empty one, and an
+    empty secret had made runs skip translation while staying green. Only
+    `translate_limit=0` skips on purpose. General rule: a non-essential step
+    should degrade *loudly*, not silently and not fatally.
+14. **Diagnose a rejected API key locally, not from Actions logs.** The log
+    shows only the status code; Google's `reason` field is what matters.
+    Test the key on the Mac without exposing it (key on the clipboard):
+    `curl -s -H "x-goog-api-key: $(pbpaste | tr -d '[:space:]')"
+    https://generativelanguage.googleapis.com/v1beta/models | grep -E
+    '"(code|message|reason)"'`. Reasons seen: `API_KEY_INVALID` (400 —
+    not a key, or the clipboard held something else) vs `ACCESS_DENIED` /
+    `CONSUMER_SUSPENDED` (403 — a real key whose **Google Cloud project**
+    is disabled or suspended). A brand-new key failing exactly like the old
+    one means the project, not the key: AI Studio creates new keys in the
+    same project by default — choose "Create API key in new project".
+    (2026-12-25: the original key's project was suspended; fixed with a key
+    in a new project. The old project stays suspended unless appealed in
+    Google Cloud console; its number is deliberately not recorded here.)
+15. **Setting a secret from Claude Code's `!` prompt:** a bare
+    `gh secret set NAME` there gets no interactive stdin and silently stores
+    an EMPTY secret. Pipe the value in instead:
+    `pbpaste | tr -d '[:space:]' | gh secret set GEMINI_API_KEY -R
+    nelsonwang222/china-leadership-tracker`. Clipboard order matters: paste
+    the command into the prompt first, THEN copy the key, then press Enter —
+    copying the command after the key overwrites the clipboard. Confirm with
+    `gh secret list` (timestamp) and a `gh workflow run "Daily update"`.
+16. **Local clones go stale — check origin before concluding.** The
+    2026-12-25 review nearly reported "updates stopped on Aug 31" from
+    four-month-old local clones; the remote was current. Before any
+    review or diagnosis: `git pull --ff-only` in both repos and
+    `gh run list --workflow "Daily update" -L 5`.
+
+## Known issues / backlog (from the 2026-12-25 review, not yet actioned)
+
+- **~17 MB per visit:** `prefetchTranscripts()` (app.js) pulls every
+  per-year transcript shard (~38 MB raw, ~13 MB gzipped) on load on top of
+  `index.json` (4.4 MB gzipped). Its comment says full-text search is on by
+  default — stale since the default became AS PRIMARY ACTOR. Shards already
+  load on demand for full-text search and opened transcripts.
+- `URL.revokeObjectURL` runs right after `a.click()` in `exportXlsx` —
+  can cancel the download in Safari/Firefox; defer it with a timeout.
+- The newest-first sort comparator never returns 0, so same-day order is
+  arbitrary; filter changes don't update the URL hash (only leader-card
+  clicks do), so most filtered views can't be shared by link.
+- Pipeline-side items (running order, rule tests, partial days) are listed
+  in the pipeline repo's CLAUDE.md.
+

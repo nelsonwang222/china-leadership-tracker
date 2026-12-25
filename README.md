@@ -4,8 +4,8 @@
 
 A searchable, English-language database of Chinese leaders' public activities,
 meetings, and policy events, built from the full text of CCTV's *Xinwen Lianbo*
-(新闻联播) evening news broadcast since February 2016 — ~19,800 events from
-3,800+ broadcasts, updated automatically every day by GitHub Actions and served
+(新闻联播) evening news broadcast since February 2016 — ~20,500 events from
+nearly 4,000 broadcasts, updated automatically every day by GitHub Actions and served
 as a static site from `docs/` via GitHub Pages.
 
 ## Features
@@ -66,6 +66,12 @@ events, commits the data back to the pipeline repo, and publishes the rebuilt
 `docs/data/` here; a chained deploy job (`pages.yml`) then publishes `docs/`
 to GitHub Pages.
 
+Translation can never block an update: if the translation step fails (API key
+missing, empty or rejected), the fetched transcripts are still committed and
+the site still rebuilds, with untranslated events shown in fallback English. A
+final `translation-status` job then marks the run as failed, so the problem is
+visible in the Actions list and the failure email.
+
 ## Translations
 
 Fluent English titles and summaries are produced by an LLM when an API-key
@@ -79,7 +85,12 @@ secret is set (this repo → Settings → Secrets and variables → Actions):
   results — an event is only ever translated once. The full 2016–present
   archive is translated; daily runs only pick up new broadcasts.
 - Manual runs: Actions → "Daily update" → Run workflow, with a custom
-  `translate_limit` (0 skips translation).
+  `translate_limit` (0 skips translation on purpose; it's the only way a run
+  without a working key stays green).
+- To replace the key from a terminal, pipe it in rather than typing it into
+  a command: `pbpaste | tr -d '[:space:]' | gh secret set GEMINI_API_KEY`.
+  Once a working key is set, the next run translates everything that was
+  missed.
 
 ## Local development
 
