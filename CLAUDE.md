@@ -143,4 +143,10 @@ Key frontend facts (state as of 2026-07-08):
     output, and the `translation-status` job (after `deploy`) fails the run
     so the owner still gets the red-run email. A red run whose update and
     deploy jobs are green means: data published, translation broken — check
-    the API key (2026-12-25: Gemini 403 PERMISSION_DENIED).
+    the API key. A missing/empty key fails it too (except translate_limit=0).
+    2026-12-25 cause: the key's Google Cloud project was suspended (403
+    CONSUMER_SUSPENDED; new keys in that project fail too — the fix was a
+    key in a new project). Set the secret with
+    `pbpaste | tr -d '[:space:]' | gh secret set GEMINI_API_KEY` — a bare
+    `gh secret set` run via Claude Code's `!` gets no stdin and stores an
+    EMPTY secret.

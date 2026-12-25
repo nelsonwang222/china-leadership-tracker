@@ -54,7 +54,10 @@ jobs:
       # fetched transcripts from being committed or the site from rebuilding:
       # untranslated events fall back to glossary English. The run is still
       # marked failed by the translation-status job below.
-      - name: Translate (skipped when no API key secret is set)
+      # A missing/empty key also fails the step (Actions can't tell an unset
+      # secret from an empty one; on 2026-12-25 an empty secret made runs
+      # skip translation while staying green). translate_limit=0 still skips.
+      - name: Translate
         id: translate
         continue-on-error: true
         working-directory: pipeline-repo
@@ -62,7 +65,13 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TRANSLATE_MODEL: ${{ vars.TRANSLATE_MODEL }}
-        run: python -m pipeline.translate ${{ github.event.inputs.translate_limit || '300' }}
+          LIMIT: ${{ github.event.inputs.translate_limit || '300' }}
+        run: |
+          if [ "$LIMIT" != "0" ] && [ -z "$ANTHROPIC_API_KEY$GEMINI_API_KEY" ]; then
+            echo "::error::No translation API key: the GEMINI_API_KEY secret is missing or empty."
+            exit 1
+          fi
+          python -m pipeline.translate "$LIMIT"
 
       - name: Rebuild site data
         working-directory: pipeline-repo
